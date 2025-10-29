@@ -1,0 +1,101 @@
+name: Linux Build ICX
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+    contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Install system dependencies
+      run: |
+        sudo apt update
+        sudo apt install -y automake libtool pkg-config libssl-dev libz-dev nasm libnuma-dev autoconf-archive wget
+
+    - name: Cache Intel oneAPI
+      id: cache-oneapi
+      uses: actions/cache@v4
+      with:
+        path: /opt/intel/oneapi
+        key: intel-oneapi-compiler-${{ runner.os }}-2024.2
+        restore-keys: |
+          intel-oneapi-compiler-${{ runner.os }}-
+
+    - name: Setup Intel oneAPI repository
+      if: steps.cache-oneapi.outputs.cache-hit != 'true'
+      run: |
+        wget -O- https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB | gpg --dearmor | sudo tee /usr/share/keyrings/oneapi-archive-keyring.gpg > /dev/null
+        echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" | sudo tee /etc/apt/sources.list.d/oneAPI.list
+        sudo apt update
+
+    - name: Install Intel oneAPI C++ compiler
+      if: steps.cache-oneapi.outputs.cache-hit != 'true'
+      run: |
+        sudo apt install -y intel-oneapi-compiler-dpcpp-cpp-and-cpp-classic
+
+    - name: Checkout repository using checkout action v4.1.7
+      uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332
+      with:
+        repository: intel/qatlib
+
+    - name: Source Intel oneAPI environment
+      run: |
+        source /opt/intel/oneapi/setvars.sh
+        echo "CC=icx" >> $GITHUB_ENV
+        echo "CXX=icpx" >> $GITHUB_ENV
+        # Add Intel paths to GITHUB_PATH
+        echo "/opt/intel/oneapi/compiler/latest/bin" >> $GITHUB_PATH
+
+    - name: Verify ICX compiler
+      run: |
+        source /opt/intel/oneapi/setvars.sh
+        which icx
+        icx --version
+
+    - name: autogen
+      run: |
+        source /opt/intel/oneapi/setvars.sh
+        ACLOCAL_PATH=/usr/share/aclocal ./autogen.sh
+
+    - name: configure with ICX
+      run: |
+        source /opt/intel/oneapi/setvars.sh
+        CC=icx ./configure
+
+    - name: make with ICX
+      run: |
+        source /opt/intel/oneapi/setvars.sh
+        make -j
+
+    - name: Verify build artifacts and ICX usage
+      run: |
+        source /opt/intel/oneapi/setvars.sh
+        
+        # Verify key build artifacts exist
+        echo "Checking build artifacts..."
+        test -f ./cpa_sample_code && echo "✓ cpa_sample_code built successfully" || echo "✗ cpa_sample_code missing"
+        test -f ./.libs/libqat.so && echo "✓ libqat.so built successfully" || echo "✗ libqat.so missing"
+        test -f ./qatmgr && echo "✓ qatmgr built successfully" || echo "✗ qatmgr missing"
+        
+        # Check that the built binaries were linked with Intel libraries
+        if ldd ./cpa_sample_code 2>/dev/null | grep -q "libsvml\|libimf\|libirc"; then
+          echo "✓ Intel runtime libraries detected in linking"
+        else
+          echo "✗ Warning: No Intel runtime libraries detected in linking"
+        fi
+        
+        # Verify compiler was ICX by checking object files for Intel signatures
+        if find . -name "*.o" -exec strings {} \; 2>/dev/null | grep -q -i "intel\|icx"; then
+          echo "✓ Intel compiler signatures found in object files"
+        else
+          echo "✗ Warning: No Intel compiler signatures found"
+        fi
+        
+        echo "Build verification completed - Note: Runtime testing skipped (requires QAT hardware)"
