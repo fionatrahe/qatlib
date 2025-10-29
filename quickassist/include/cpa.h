@@ -137,7 +137,7 @@ extern "C" {
  *      when significant changes to the API have occurred.
  *
  *****************************************************************************/
-#define CPA_API_VERSION_NUM_MAJOR (5)
+#define CPA_API_VERSION_NUM_MAJOR (6)
 
 /**
  *****************************************************************************
@@ -148,7 +148,7 @@ extern "C" {
  *      when minor changes to the API have occurred.
  *
  *****************************************************************************/
-#define CPA_API_VERSION_NUM_MINOR (6)
+#define CPA_API_VERSION_NUM_MINOR (13)
 
 /**
  *****************************************************************************
